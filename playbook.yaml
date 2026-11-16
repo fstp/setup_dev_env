@@ -273,14 +273,23 @@
     # Database manipulation tool
     - name: Add sq GPG key
       become: true
-      ansible.builtin.apt_key:
-        url: https://apt.fury.io/neilotoole/gpg.key
-        state: present
+      # apt 2.4 (Ubuntu 22.04) requires a de-armored (binary) keyring for
+      # signed-by; fury serves an ASCII-armored key, so convert it with gpg.
+      ansible.builtin.shell:
+        cmd: >-
+          curl -fsSL https://apt.fury.io/neilotoole/gpg.key
+          | gpg --dearmor --yes -o /usr/share/keyrings/sq.gpg
+      args:
+        executable: /usr/bin/bash
+        creates: /usr/share/keyrings/sq.gpg
 
     - name: Add sq repository
       become: true
       ansible.builtin.apt_repository:
-        repo: "deb https://apt.fury.io/neilotoole/ * *"
+        # Gemfury (apt.fury.io) is a flat repository: its index lives at the
+        # repo root, so use the trailing-slash form with no suite/component.
+        repo: "deb [signed-by=/usr/share/keyrings/sq.gpg] https://apt.fury.io/neilotoole/ /"
+        filename: sq
         state: present
 
     - name: Install sq

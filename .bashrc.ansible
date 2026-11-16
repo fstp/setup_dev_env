@@ -210,7 +210,11 @@ function ais() {
 }
 function fzf-ai() {
   cmd=$(ais "$*" | fzf --header 'Press CTRL-Y to copy command into clipboard' --layout=reverse --header-first --ansi --bind "ctrl-y:execute(echo -n {} | xclip -sel clip)")
-  [ -n "$cmd" ] && eval "$cmd"
+  if [ -n "$cmd" ]; then
+    echo "> $cmd"
+    history -s "$cmd"
+    eval "$cmd"
+  fi
 }
 
 # Shortcuts for virtualenv
