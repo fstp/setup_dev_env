@@ -194,19 +194,41 @@ alias gb='git branch'
 
 alias ascii-tree='tree -n --charset=ascii --noreport'
 
+# qllm [--resume] [-f FILE]... [QUESTION]
+#   cat f | qllm "explain this"        stdin = data, args = question
+#   qllm -f a.yml -f b.yml <<'EOF'     -f files = data, stdin (heredoc) = question
+#   qllm <<'EOF'                       no args: stdin = whole prompt
+#   --resume continues the last conversation (llm -c)
 function qllm() {
-  llm --no-stream "$*" -t caveman | bat -l markdown -p
+  local resume=() files="" f
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --resume) resume=(-c); shift ;;
+      -f) f="$2"; [ -r "$f" ] || { echo "qllm: cannot read $f" >&2; return 1; }
+          files+=$(printf 'File %s:\n~~~\n%s\n~~~\n\n' "$f" "$(cat "$f")")$'\n\n'; shift 2 ;;
+      *) break ;;
+    esac
+  done
+  # llm itself prepends stdin (pipe or heredoc) to the prompt argument
+  llm --no-stream "${resume[@]}" -t caveman "$files$*" | bat -l markdown -p
 }
 
+# q / qc: text from $EDITOR (vipe) is the prompt; extra args are appended.
+# Aborting the editor (non-zero exit) cancels the call.
 function q() {
-  vipe | llm --no-stream -t caveman "$@" | bat -l markdown -p
+  local input; input=$(vipe) || return
+  printf '%s' "$input" | llm --no-stream -t caveman "$*" | bat -l markdown -p
 }
 function qc() {
-  vipe | llm --no-stream -c -t caveman "$@" | bat -l markdown -p
+  local input; input=$(vipe) || return
+  printf '%s' "$input" | llm --no-stream -c -t caveman "$*" | bat -l markdown -p
 }
 
+# ais: 5 bash commands, one per line (used by fzf-ai). Piped stdin is passed as context.
 function ais() {
-  llm --no-stream "list 5 bash commands for: $*" -s "output only commands, one per line, no markdown, no backticks"
+  llm --no-stream "List 5 bash commands for: $*" \
+    -s "Output only the commands, one per line. No markdown, no backticks, no numbering, no explanations." \
+    | sed -E '/^[[:space:]]*$/d; /^```/d'
 }
 function fzf-ai() {
   cmd=$(ais "$*" | fzf --header 'Press CTRL-Y to copy command into clipboard' --layout=reverse --header-first --ansi --bind "ctrl-y:execute(echo -n {} | xclip -sel clip)")
