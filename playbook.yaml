@@ -456,6 +456,16 @@
         executable: /usr/bin/bash
         creates: "{{ home }}/.asdf/shims/just"
 
+    - name: "Install Task, a YAML based task runner (https://taskfile.dev)"
+      ansible.builtin.shell: |
+        . ~/.bashrc
+        asdf plugin add task
+        asdf install task latest
+        asdf set --home task latest
+      args:
+        executable: /usr/bin/bash
+        creates: "{{ home }}/.asdf/shims/task"
+
     - name: "Install Neovim dependencies"
       become: true
       ansible.builtin.apt:
