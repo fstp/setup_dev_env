@@ -358,6 +358,28 @@
         state: present
         locked: true
 
+    - name: "Create the ast-grep config directory"
+      ansible.builtin.file:
+        path: "{{ home }}/.config/ast-grep"
+        state: directory
+        mode: "0755"
+
+    # Erlang is not built into ast-grep. Reuse the tree-sitter parser that
+    # nvim-treesitter installs (see nvim/lua/plugins/nvim-treesitter.lua).
+    # Used by the `sge` wrapper in .bashrc.ansible.
+    - name: "Configure ast-grep custom languages (Erlang via the Neovim parser)"
+      ansible.builtin.copy:
+        dest: "{{ home }}/.config/ast-grep/sgconfig.yml"
+        mode: "0644"
+        content: |
+          # Managed by setup_dev_env/playbook.yaml
+          customLanguages:
+            erlang:
+              libraryPath: {{ home }}/.local/share/nvim/site/parser/erlang.so
+              extensions: [erl, hrl]
+              # `$` is char-literal syntax in Erlang, so metavariables use `_`
+              expandoChar: _
+
     - name: "[Rust] Install tree-sitter-cli, used by Neovim"
       community.general.cargo:
         name: tree-sitter-cli

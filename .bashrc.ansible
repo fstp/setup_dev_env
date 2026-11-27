@@ -194,6 +194,14 @@ alias gb='git branch'
 
 alias ascii-tree='tree -n --charset=ascii --noreport'
 
+# sge: ast-grep with the custom languages from ~/.config/ast-grep/sgconfig.yml
+# (Erlang). Erlang metavariables use `_` instead of `$`:
+#   sge -p 'lists:keyfind(_K, _N, _L)' lib/
+#   sge -p 'amf_smf:_F(___)' .
+function sge() {
+  ast-grep run -c "$HOME/.config/ast-grep/sgconfig.yml" --custom-languages allow "$@"
+}
+
 # qllm [--resume] [-f FILE]... [QUESTION]
 #   cat f | qllm "explain this"        stdin = data, args = question
 #   qllm -f a.yml -f b.yml <<'EOF'     -f files = data, stdin (heredoc) = question
