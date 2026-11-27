@@ -10,6 +10,12 @@
       prompt: "Build and install latest Neovim from source? (yes/no)"
       default: "no"
       private: false
+    # DeepSeek is not allowed on work machines, so it is opt-in.
+    # Non-interactive: ansible-playbook ... -e install_deepseek=yes
+    - name: install_deepseek
+      prompt: "Install DeepSeek related tools (llm DeepSeek models, dsh harness)? (yes/no)"
+      default: "no"
+      private: false
   pre_tasks:
     - name: "Update apt cache if needed"
       become: true
@@ -124,7 +130,7 @@
         executable: /usr/bin/bash
         creates: "{{ home }}/.asdf/shims/uv"
 
-    - name: "Install llm (DeepSeek + local embeddings), ttok and strip-tags, https://simonwillison.net/2023/May/18/cli-tools-for-llms/"
+    - name: "Install llm (with local embeddings), ttok and strip-tags, https://simonwillison.net/2023/May/18/cli-tools-for-llms/"
       ansible.builtin.shell: |
         . ~/.bashrc
         # llm-sentence-transformers pulls PyTorch, and the stock PyPI wheel drags in
@@ -146,32 +152,40 @@
         state: directory
         mode: "0755"
 
-    - name: "Install llm cli templates"
+    - name: "Install llm cli default embedding model (local, sentence-transformers)"
       ansible.builtin.file:
-        src: "{{ playbook_dir }}/llm/caveman.yaml"
-        dest: "{{ home }}/.config/io.datasette.llm/templates/caveman.yaml"
+        src: "{{ playbook_dir }}/llm/default_embedding_model.txt"
+        dest: "{{ home }}/.config/io.datasette.llm/default_embedding_model.txt"
         state: link
         access_time: preserve
         modification_time: preserve
 
-    - name: "Install llm cli default models"
-      ansible.builtin.file:
-        src: "{{ playbook_dir }}/llm/{{ item }}"
-        dest: "{{ home }}/.config/io.datasette.llm/{{ item }}"
-        state: link
-        access_time: preserve
-        modification_time: preserve
-      loop:
-        - default_embedding_model.txt
-        - default_model.txt
+    - name: "Configure llm for DeepSeek"
+      when: install_deepseek | bool
+      block:
+        - name: "Install llm cli templates (caveman uses deepseek-flash)"
+          ansible.builtin.file:
+            src: "{{ playbook_dir }}/llm/caveman.yaml"
+            dest: "{{ home }}/.config/io.datasette.llm/templates/caveman.yaml"
+            state: link
+            access_time: preserve
+            modification_time: preserve
 
-    - name: "Softlink the extra OpenAI-compatible models (DeepSeek flash/pro) into the llm config"
-      ansible.builtin.file:
-        src: "{{ playbook_dir }}/llm/extra-openai-models.yaml"
-        dest: "{{ home }}/.config/io.datasette.llm/extra-openai-models.yaml"
-        state: link
-        access_time: preserve
-        modification_time: preserve
+        - name: "Install llm cli default model (deepseek-flash)"
+          ansible.builtin.file:
+            src: "{{ playbook_dir }}/llm/default_model.txt"
+            dest: "{{ home }}/.config/io.datasette.llm/default_model.txt"
+            state: link
+            access_time: preserve
+            modification_time: preserve
+
+        - name: "Softlink the extra OpenAI-compatible models (DeepSeek flash/pro) into the llm config"
+          ansible.builtin.file:
+            src: "{{ playbook_dir }}/llm/extra-openai-models.yaml"
+            dest: "{{ home }}/.config/io.datasette.llm/extra-openai-models.yaml"
+            state: link
+            access_time: preserve
+            modification_time: preserve
 
     - name: "Install latest Erlang using ASDF"
       ansible.builtin.shell: |
@@ -374,53 +388,63 @@
         executable: /usr/bin/bash
         creates: "{{ home }}/.asdf/shims/node"
 
-    - name: "Install the DeepSeek harness, its TUI bundle and cavemem"
+    - name: "Install cavemem (memory MCP server) and its local embedding model runtime"
       ansible.builtin.shell: |
         . ~/.bashrc
-        npm install -g \
-          @deepseek-ai/dsh@0.2.1-rc.2 \
-          @deepseek-harness-tui/dsh-tui@0.17.0 \
-          cavemem@0.2.1 \
-          @xenova/transformers
+        npm install -g cavemem@0.2.1 @xenova/transformers
         asdf reshim nodejs
       args:
         executable: /usr/bin/bash
-        creates: "{{ home }}/.asdf/shims/dsh"
+        creates: "{{ home }}/.asdf/shims/cavemem"
 
-    - name: "Create the dsh-tui profile"
-      ansible.builtin.shell: |
-        . ~/.bashrc
-        dsh plugin --profile dsh-tui add @deepseek-harness-tui/dsh-tui@0.17.0
-      args:
-        executable: /usr/bin/bash
-        creates: "{{ home }}/.dsh/profiles/dsh-tui/package.json"
+    - name: "Set up the DeepSeek harness (dsh)"
+      when: install_deepseek | bool
+      block:
+        - name: "Install the DeepSeek harness and its TUI bundle"
+          ansible.builtin.shell: |
+            . ~/.bashrc
+            npm install -g \
+              @deepseek-ai/dsh@0.2.1-rc.2 \
+              @deepseek-harness-tui/dsh-tui@0.17.0
+            asdf reshim nodejs
+          args:
+            executable: /usr/bin/bash
+            creates: "{{ home }}/.asdf/shims/dsh"
 
-    - name: "Enable AGENTS.md loading and the cavemem MCP server in the dsh-tui profile"
-      ansible.builtin.file:
-        src: "{{ playbook_dir }}/dsh/cordis.patch.yml"
-        dest: "{{ home }}/.dsh/profiles/dsh-tui/cordis.patch.yml"
-        state: link
-        force: true
-        access_time: preserve
-        modification_time: preserve
+        - name: "Create the dsh-tui profile"
+          ansible.builtin.shell: |
+            . ~/.bashrc
+            dsh plugin --profile dsh-tui add @deepseek-harness-tui/dsh-tui@0.17.0
+          args:
+            executable: /usr/bin/bash
+            creates: "{{ home }}/.dsh/profiles/dsh-tui/package.json"
 
-    - name: "Softlink the global AGENTS.md for the harness into the dsh home"
-      ansible.builtin.file:
-        src: "{{ playbook_dir }}/dsh/AGENTS.md"
-        dest: "{{ home }}/.dsh/AGENTS.md"
-        state: link
-        force: true
-        access_time: preserve
-        modification_time: preserve
+        - name: "Enable AGENTS.md loading and the cavemem MCP server in the dsh-tui profile"
+          ansible.builtin.file:
+            src: "{{ playbook_dir }}/dsh/cordis.patch.yml"
+            dest: "{{ home }}/.dsh/profiles/dsh-tui/cordis.patch.yml"
+            state: link
+            force: true
+            access_time: preserve
+            modification_time: preserve
 
-    - name: "Seed the harness env file for the model API key, keeping any existing one"
-      ansible.builtin.copy:
-        dest: "{{ home }}/.dsh/.env"
-        mode: "0600"
-        force: false
-        content: |
-          # Credentials for the DeepSeek harness (dsh). Fill in your own key.
-          # DEEPSEEK_API_KEY=sk-...
+        - name: "Softlink the global AGENTS.md for the harness into the dsh home"
+          ansible.builtin.file:
+            src: "{{ playbook_dir }}/dsh/AGENTS.md"
+            dest: "{{ home }}/.dsh/AGENTS.md"
+            state: link
+            force: true
+            access_time: preserve
+            modification_time: preserve
+
+        - name: "Seed the harness env file for the model API key, keeping any existing one"
+          ansible.builtin.copy:
+            dest: "{{ home }}/.dsh/.env"
+            mode: "0600"
+            force: false
+            content: |
+              # Credentials for the DeepSeek harness (dsh). Fill in your own key.
+              # DEEPSEEK_API_KEY=sk-...
 
     - name: "Install Just for command files (https://github.com/casey/just)"
       ansible.builtin.shell: |
